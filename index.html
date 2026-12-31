@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ค้นหาสาขา – แผนที่ (preview)</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+Thai:wght@400;600;700&display=swap">
+<style>
+*{box-sizing:border-box;min-width:0}
+body{margin:0;font:16px/1.55 "Noto Sans Thai",system-ui,sans-serif;color:#212529;background:#fff}
+.bar{background:#fff8d6;border-bottom:1px solid #f0e2a0;padding:10px 16px;font-size:14px;display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.bar b{margin-right:4px}
+.bar label{display:inline-flex;align-items:center;gap:6px;cursor:pointer}
+.bar input[type=text]{font:inherit;font-size:14px;padding:6px 8px;border:1px solid #ccc;border-radius:6px;width:280px}
+.bar button{font:inherit;font-size:14px;padding:6px 12px;border-radius:6px;border:1px solid #0071ce;background:#0071ce;color:#fff;cursor:pointer}
+header{border-bottom:1px solid #eee;padding:18px 24px}
+header img{height:30px}
+main{max-width:1240px;margin:0 auto;padding:40px 16px}
+/* ---- region pills (same as live module 175) ---- */
+#cc-region-filter{margin:0 0 20px}
+#cc-region-filter .ccrf-btns{display:flex;flex-wrap:wrap;gap:10px}
+#cc-region-filter button{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:0 16px 0 18px;border-radius:999px;border:1px solid #ccd3da;background:#fff;color:#212529;font:inherit;font-size:15px;font-weight:600;cursor:pointer;line-height:1}
+#cc-region-filter button:hover{border-color:#0071ce;color:#0071ce}
+#cc-region-filter button[aria-pressed="true"]{background:#0071ce;border-color:#0071ce;color:#fff}
+#cc-region-filter button span{font-size:13px;border-radius:999px;padding:3px 8px;background:#eef1f4;color:#4a5056}
+#cc-region-filter button[aria-pressed="true"] span{background:rgba(255,255,255,.22);color:#fff}
+#cc-region-filter .ccrf-status{margin:16px 0 0;font-size:15px;color:#555b61}
+/* ---- map ---- */
+#ccmap{height:460px;border-radius:16px;overflow:hidden;border:1px solid #e3e7eb;margin:0 0 32px;background:#eef3f7}
+.ccpin{width:18px;height:18px;border-radius:50%;background:#0071ce;border:3px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.35)}
+.ccpop b{display:block;font-size:15px;margin-bottom:4px}
+.ccpop p{margin:2px 0;font-size:13px;color:#444}
+.ccpop a{display:inline-block;margin-top:6px;font-weight:600;color:#0071ce}
+/* ---- cards (simplified copy of the live grid) ---- */
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:24px}
+.card{border-radius:14px;overflow:hidden;border:1px solid #eceff2;background:#fff}
+.card img{width:100%;aspect-ratio:760/460;object-fit:cover;display:block;background:#f2f4f6}
+.card .in{padding:14px 16px 18px}
+.card h3{margin:0 0 6px;font-size:18px}
+.card p{margin:0 0 4px;font-size:14px;color:#555}
+.card button{margin-top:8px;font:inherit;font-size:14px;font-weight:600;color:#0071ce;background:none;border:0;padding:0;cursor:pointer}
+.card.on{outline:3px solid #0071ce}
+@media (max-width:576px){
+ main{padding:24px 12px}
+ #cc-region-filter .ccrf-btns{gap:8px}
+ #cc-region-filter button{min-height:42px;padding:0 10px 0 12px;font-size:14px;gap:6px}
+ #cc-region-filter button span{font-size:12px;padding:2px 6px}
+ #ccmap{height:340px;border-radius:12px}
+ .bar input[type=text]{width:100%}
+}
+</style>
+</head>
+<body>
+<div class="bar">
+  <b>Preview（不是正式網站）</b>
+  <label><input type="radio" name="eng" value="osm" checked> A. OpenStreetMap（免費、免金鑰）</label>
+  <label><input type="radio" name="eng" value="gm"> B. Google Maps API</label>
+  <span id="gmbox" hidden><input type="text" id="gmkey" placeholder="貼上 Google Maps API key（只存在你的瀏覽器）" autocomplete="off"> <button type="button" id="gmgo">載入</button></span>
+</div>
+<header><img src="https://www.cleanchain-global.com/images/logo.svg" alt="clean+chain" onerror="this.replaceWith(document.createTextNode('clean+chain'))"></header>
+<main>
+  <div id="cc-region-filter">
+    <div class="ccrf-btns" role="group" aria-label="กรองสาขาตามภูมิภาค"></div>
+    <p class="ccrf-status" aria-live="polite"></p>
+  </div>
+  <div id="ccmap" role="region" aria-label="แผนที่สาขา"></div>
+  <div class="grid" id="grid"></div>
+</main>
+<script src="branches.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script>
+{
+const REGIONS=[['all','ทั้งหมด'],['bkk','กรุงเทพฯ'],['vic','ปริมณฑล'],['ce','ภาคกลาง & ตะวันออก'],['ne','ภาคอีสาน'],['n','ภาคเหนือ'],['s','ภาคใต้']];
+const PROV=[['bkk',['กรุงเทพ']],['vic',['สมุทรปราการ','ปทุมธานี','นนทบุรี','นครปฐม','สมุทรสาคร']],['ce',['ชลบุรี','ระยอง','ตราด','จันทบุรี','ราชบุรี','ฉะเชิงเทรา','ปราจีนบุรี','สระแก้ว','อยุธยา','สระบุรี','ลพบุรี','สิงห์บุรี','อ่างทอง','ชัยนาท','สุพรรณบุรี','กาญจนบุรี','เพชรบุรี','ประจวบคีรีขันธ์','สมุทรสงคราม','นครนายก']],['ne',['ขอนแก่น','นครราชสีมา','อุดรธานี','อุบลราชธานี','บุรีรัมย์','สุรินทร์','ศรีสะเกษ','ร้อยเอ็ด','มหาสารคาม','กาฬสินธุ์','ชัยภูมิ','หนองคาย','หนองบัวลำภู','สกลนคร','นครพนม','มุกดาหาร','ยโสธร','อำนาจเจริญ','บึงกาฬ','จังหวัดเลย']],['s',['สงขลา','ภูเก็ต','ระนอง','สุราษฎร์ธานี','นครศรีธรรมราช','กระบี่','พังงา','ตรัง','พัทลุง','สตูล','ปัตตานี','ยะลา','นราธิวาส','ชุมพร']],['n',['เชียงใหม่','เชียงราย','ลำปาง','ลำพูน','แพร่','น่าน','พะเยา','แม่ฮ่องสอน','อุตรดิตถ์','จังหวัดตาก','สุโขทัย','พิษณุโลก','พิจิตร','กำแพงเพชร','เพชรบูรณ์','นครสวรรค์','อุทัยธานี']]];
+const regionOf=t=>{for(const [id,l] of PROV) if(l.some(p=>t.includes(p))) return id; return /เขต|แขวง/.test(t)?'bkk':''};
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const B=window.BRANCHES.map((b,i)=>({...b,i,r:regionOf(b.a)}));
+const counts={all:B.length}; B.forEach(b=>{if(b.r)counts[b.r]=(counts[b.r]||0)+1});
+const box=document.querySelector('.ccrf-btns'), status=document.querySelector('.ccrf-status'), grid=document.getElementById('grid');
+box.innerHTML=REGIONS.filter(r=>r[0]==='all'||counts[r[0]]).map(r=>`<button type="button" data-r="${r[0]}">${r[1]}<span>${counts[r[0]]}</span></button>`).join('');
+grid.innerHTML=B.map(b=>`<div class="card" data-i="${b.i}"><img loading="lazy" src="${esc(b.img)}" alt=""><div class="in"><h3>${esc(b.t)}</h3><p>${esc(b.h)}</p><p>${esc(b.a)}</p><button type="button" data-show="${b.i}">ดูบนแผนที่ ↑</button></div></div>`).join('');
+const popHtml=b=>`<div class="ccpop"><b>${esc(b.t)}</b><p>${esc(b.h)}</p><p>${esc(b.a)}</p><a href="${esc(b.m)}" target="_blank" rel="noopener">นำทาง (Google Maps)</a></div>`;
+let cur='all';
+
+/* ---------- engine A: Leaflet + OpenStreetMap ---------- */
+const OSM={
+  init(){this.map=L.map('ccmap',{scrollWheelZoom:false}).setView([13.75,100.55],6);
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'&copy; OpenStreetMap'}).addTo(this.map);
+    const icon=L.divIcon({className:'',html:'<div class="ccpin"></div>',iconSize:[18,18],iconAnchor:[9,9]});
+    this.mk=B.map(b=>L.marker([b.lat,b.lng],{icon,title:b.t}).bindPopup(popHtml(b)).on('click',()=>hl(b.i)));},
+  show(list){this.mk.forEach((m,i)=>{list.includes(B[i])?m.addTo(this.map):m.remove()});
+    if(list.length===1)this.map.setView([list[0].lat,list[0].lng],15);else this.map.fitBounds(L.latLngBounds(list.map(b=>[b.lat,b.lng])),{padding:[30,30],maxZoom:14});},
+  open(i){this.map.setView([B[i].lat,B[i].lng],16);this.mk[i].addTo(this.map).openPopup();},
+  destroy(){this.map&&this.map.remove();this.map=null;}
+};
+
+/* ---------- engine B: Google Maps JavaScript API ---------- */
+const GM={
+  load(key){return new Promise((ok,err)=>{if(window.google&&google.maps)return ok();window.__gmok=ok;const s=document.createElement('script');s.src='https://maps.googleapis.com/maps/api/js?key='+encodeURIComponent(key)+'&callback=__gmok&language=th&region=TH';s.onerror=err;document.head.appendChild(s);});},
+  init(){const el=document.getElementById('ccmap');el.innerHTML='';
+    this.map=new google.maps.Map(el,{center:{lat:13.75,lng:100.55},zoom:6,mapTypeControl:false,streetViewControl:false,gestureHandling:'cooperative'});
+    this.iw=new google.maps.InfoWindow();
+    this.mk=B.map(b=>{const m=new google.maps.Marker({position:{lat:b.lat,lng:b.lng},title:b.t,icon:{path:google.maps.SymbolPath.CIRCLE,scale:8,fillColor:'#0071ce',fillOpacity:1,strokeColor:'#fff',strokeWeight:3}});
+      m.addListener('click',()=>{this.iw.setContent(popHtml(b));this.iw.open(this.map,m);hl(b.i)});return m;});},
+  show(list){this.iw.close();this.mk.forEach((m,i)=>m.setMap(list.includes(B[i])?this.map:null));
+    if(list.length===1){this.map.setCenter({lat:list[0].lat,lng:list[0].lng});this.map.setZoom(15);return}
+    const bd=new google.maps.LatLngBounds();list.forEach(b=>bd.extend({lat:b.lat,lng:b.lng}));this.map.fitBounds(bd,30);},
+  open(i){const m=this.mk[i];m.setMap(this.map);this.map.setCenter(m.getPosition());this.map.setZoom(16);google.maps.event.trigger(m,'click');},
+  destroy(){if(this.map){this.mk.forEach(m=>m.setMap(null));this.map=null;}}
+};
+let E=OSM;
+
+function hl(i){document.querySelectorAll('.card.on').forEach(c=>c.classList.remove('on'));const c=grid.querySelector(`[data-i="${i}"]`);c&&c.classList.add('on');}
+function pick(id,byClick){cur=id;let label='';
+  box.querySelectorAll('button').forEach(b=>{const on=b.dataset.r===id;b.setAttribute('aria-pressed',on);if(on)label=b.firstChild.nodeValue});
+  const list=B.filter(b=>id==='all'||b.r===id);
+  grid.querySelectorAll('.card').forEach(c=>c.style.display=list.includes(B[c.dataset.i])?'':'none');
+  status.innerHTML='แสดง <strong>'+list.length+' สาขา</strong> · '+(id==='all'?'ทุกภูมิภาค':label);
+  E.show(list);
+  if(byClick)history.replaceState(null,'',id==='all'?location.pathname:'#'+id);}
+box.addEventListener('click',e=>{const b=e.target.closest('button');if(b)pick(b.dataset.r,true)});
+grid.addEventListener('click',e=>{const b=e.target.closest('[data-show]');if(!b)return;const i=+b.dataset.show;hl(i);E.open(i);document.getElementById('ccmap').scrollIntoView({behavior:'smooth',block:'center'})});
+
+OSM.init();
+const start=location.hash.slice(1);pick(counts[start]?start:'all',false);
+
+/* engine switch */
+const gmbox=document.getElementById('gmbox'),gmkey=document.getElementById('gmkey');
+try{gmkey.value=localStorage.getItem('cc_gm_key')||''}catch(e){}
+document.querySelectorAll('input[name=eng]').forEach(r=>r.addEventListener('change',()=>{
+  if(r.value==='osm'&&r.checked){gmbox.hidden=true;E.destroy();E=OSM;document.getElementById('ccmap').innerHTML='';OSM.init();pick(cur,false);}
+  if(r.value==='gm'&&r.checked){gmbox.hidden=false;if(gmkey.value)document.getElementById('gmgo').click();}
+}));
+document.getElementById('gmgo').addEventListener('click',async()=>{const k=gmkey.value.trim();if(!k)return;
+  try{localStorage.setItem('cc_gm_key',k)}catch(e){}
+  try{await GM.load(k);OSM.destroy();E=GM;GM.init();pick(cur,false);}catch(e){status.textContent='Google Maps 載入失敗：請確認 API key 與網域限制';}
+});
+}
+</script>
+</body>
+</html>
